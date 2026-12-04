@@ -58,7 +58,7 @@ public abstract class AbstractLeaderEntity extends AbstractChunkLoaderEntity imp
     private static final EntityDataAccessor<Boolean> LONG_RANGE_MODE = SynchedEntityData.defineId(AbstractLeaderEntity.class, EntityDataSerializers.BOOLEAN);
 	private static final EntityDataAccessor<Byte> PATROL_SPEED = SynchedEntityData.defineId(AbstractLeaderEntity.class, EntityDataSerializers.BYTE);
 	private static final EntityDataAccessor<Byte> ENEMY_ACTION = SynchedEntityData.defineId(AbstractLeaderEntity.class, EntityDataSerializers.BYTE);
-
+	private static final EntityDataAccessor<Byte> PATROL_MODE = SynchedEntityData.defineId(AbstractLeaderEntity.class, EntityDataSerializers.BYTE);
 public boolean returning;
     public boolean retreating;
     public int commandCooldown = 0;
@@ -94,6 +94,7 @@ public boolean returning;
         this.entityData.define(INFO_MODE, (byte) 0);
 		this.entityData.define(PATROL_SPEED, (byte) 1); // 0=SLOW, 1=NORMAL, 2=FAST
 		this.entityData.define(ENEMY_ACTION, (byte) 0); // 0=CHARGE, 1=HOLD, 2=KEEP_PATROLLING
+		this.entityData.define(PATROL_MODE, (byte) 0); // 0=LINE, 1=CYCLE, 2=STAY
     }
 
     public void addAdditionalSaveData(CompoundTag nbt) {
@@ -113,6 +114,7 @@ public boolean returning;
         nbt.putInt("infoCooldown", this.infoCooldown);
 		nbt.putByte("patrolSpeed", this.getPatrolSpeed());
 		nbt.putByte("enemyAction", this.getEnemyAction());
+		nbt.putByte("patrolMode", this.getPatrolMode());
 
         ListTag waypointItems = new ListTag();
         for (int i = 0; i < WAYPOINT_ITEMS.size(); ++i) {
@@ -155,7 +157,12 @@ public boolean returning;
 
         this.setWaypointIndex(nbt.getInt("waypoint_index"));
         this.setWaitTimeInMin(nbt.getInt("wait_time_in_min"));
-        this.setCycle(nbt.getBoolean("cycle"));
+        //this.setCycle(nbt.getBoolean("cycle"));
+		if (nbt.contains("patrolMode")) {
+			this.setPatrolMode(nbt.getByte("patrolMode"));
+		} else {
+			this.setCycle(nbt.getBoolean("cycle"));
+		}
 
         if (nbt.contains("prevPatrolState")) {
             this.prevState = safeStateFromIndex(nbt.getByte("prevPatrolState"), State.IDLE);
@@ -239,57 +246,71 @@ public boolean returning;
         
         switch (state){
             case IDLE, PAUSED, STOPPED -> {}
-            case PATROLLING -> {
-                if(currentWaypoint != null){
-                    if(distance <= this.getDistanceToReachWaypoint()){
+			case PATROLLING -> {
+                if (!WAYPOINTS.isEmpty() && getWaypointIndex() >= WAYPOINTS.size()) {
+                    this.setWaypointIndex(WAYPOINTS.size() - 1);
+                }
+
+                if (currentWaypoint != null) {
+                    if (distance <= this.getDistanceToReachWaypoint()) {
                         boolean isFirstWaypoint = getWaypointIndex() == 0;
                         BlockPos pos = this.getUpkeepPos();
-                        if(pos != null && pos.distSqr(this.getOnPos()) < 5000 && isFirstWaypoint && (waitForRecruitsUpkeepTime == 0 || getOtherUpkeepInterruption())){
+                        if (pos != null && pos.distSqr(this.getOnPos()) < 5000 && isFirstWaypoint && (waitForRecruitsUpkeepTime == 0 || getOtherUpkeepInterruption())) {
                             this.handleResupply();
                             this.waitForRecruitsUpkeepTime = this.getResupplyTime();
                             this.setPatrolState(State.UPKEEP);
                             this.retreating = false;
                             this.retreatingMessage = false;
-                        }
-                        else {
+                        } else {
                             this.updateWaypointIndex();
                             this.waitingTime = 120;
                             this.setPatrolState(State.WAITING);
                         }
-                    }
-                    else{
+                    } else {
                         moveToCurrentWaypoint();
                     }
-                }
-                else if(!WAYPOINTS.isEmpty() && hasIndex()) {
+                } else if (!WAYPOINTS.isEmpty() && hasIndex()) {
                     this.currentWaypoint = WAYPOINTS.get(getWaypointIndex());
-                }
-                else
+                } else {
                     this.setPatrolState(State.IDLE);
+                }
 
-                if(this.enemyArmy != null && !retreating){
-                    if(enemyArmySpotted()){
+                if (this.enemyArmy != null && !retreating) {
+                    if (enemyArmySpotted()) {
                         this.setPatrolState(State.ATTACKING);
-                    }
-                    else{
+                    } else {
                         this.setTarget(null);
                     }
                 }
             }
             case WAITING -> {
-                if(timerElapsed() && hasIndex()){
+                if (!WAYPOINTS.isEmpty() && getWaypointIndex() >= WAYPOINTS.size()) {
+                    this.setWaypointIndex(WAYPOINTS.size() - 1);
+                }
+
+                PatrolMode mode = PatrolMode.fromIndex(this.getPatrolMode());
+                boolean isStayingAtLast = (mode == PatrolMode.STAY && !retreating && !WAYPOINTS.isEmpty() && getWaypointIndex() == WAYPOINTS.size() - 1);
+
+                if (isStayingAtLast) {
+                    // STAY 모드에서 마지막 웨이포인트 도착 후: 다음 지점으로 안 넘어가고 그 일대 주둔 유지
+                    this.currentWaypoint = WAYPOINTS.get(getWaypointIndex());
+                    if (distance > this.getDistanceToReachWaypoint() && this.enemyArmy == null) {
+                        moveToCurrentWaypoint();
+                    }
+                } else if (timerElapsed() && hasIndex()) {
                     this.currentWaypoint = WAYPOINTS.get(getWaypointIndex());
                     this.setPatrolState(State.PATROLLING);
                 }
-                if(distance > 25D && this.enemyArmy == null){
+
+                if (!isStayingAtLast && distance > 25D && this.enemyArmy == null) {
                     moveToCurrentWaypoint();
                 }
-                if(this.enemyArmy != null && this.enemyArmy.size() > 0){
-                    if(enemyArmySpotted()){
+
+                if (this.enemyArmy != null && this.enemyArmy.size() > 0) {
+                    if (enemyArmySpotted()) {
                         attackController.setInitPos(enemyArmy.getPosition());
                         this.setPatrolState(State.ATTACKING);
-                    }
-                    else {
+                    } else {
                         this.setTarget(null);
                     }
                 }
@@ -525,39 +546,45 @@ public boolean returning;
             this.setWaypointIndex(nextIndex);
     }
 
-    public void updateWaypointIndex(){
-        int currentIndex = this.getWaypointIndex();
-        boolean isCycling = this.getCycle();
-        boolean isLastWaypoint = currentIndex == WAYPOINTS.size() - 1;
-        boolean isFirstWaypoint = currentIndex == 0;
-        if(isCycling && !retreating){
-            if(isLastWaypoint){
-                this.setWaypointIndex(0);
-            }
-            else {
-                increaseIndex();
-            }
-        }
-        else{
-            if(returning || retreating){
-                if(isFirstWaypoint){ //is current last waypoint
-                    this.returning = false;
-                    this.retreating = false;
-                }
-                else {
-                    decreaseIndex();
-                }
-            }
-            else{
-                if(isLastWaypoint){
-                    this.returning = true;
-                }
-                else{
-                    increaseIndex();
-                }
-            }
-        }
-    }
+	public void updateWaypointIndex() {
+		if (WAYPOINTS.isEmpty()) return;
+
+		int currentIndex = this.getWaypointIndex();
+		PatrolMode mode = PatrolMode.fromIndex(this.getPatrolMode());
+		int lastIndex = WAYPOINTS.size() - 1;
+		boolean isLastWaypoint = currentIndex >= lastIndex;
+		boolean isFirstWaypoint = currentIndex <= 0;
+
+		if (mode == PatrolMode.STAY && !retreating) {
+			// 마지막 웨이포인트에 도달하면 인덱스를 고정하고 돌아가지 않음
+			this.returning = false;
+			this.setWaypointIndex(lastIndex);
+			return;
+		}
+
+		if (mode == PatrolMode.CYCLE && !retreating) {
+			if (isLastWaypoint) {
+				this.setWaypointIndex(0);
+			} else {
+				increaseIndex();
+			}
+		} else {
+			if (returning || retreating) {
+				if (isFirstWaypoint) {
+					this.returning = false;
+					this.retreating = false;
+				} else {
+					decreaseIndex();
+				}
+			} else {
+				if (isLastWaypoint) {
+					this.returning = true;
+				} else {
+					increaseIndex();
+				}
+			}
+		}
+	}
 
     public String getOwnerName() {
         return ownerName;
@@ -571,10 +598,51 @@ public boolean returning;
     public void setInfoMode(byte x) {
         this.entityData.set(INFO_MODE, x);
     }
+	public enum PatrolMode {
+		LINE((byte) 0),
+		CYCLE((byte) 1),
+		STAY((byte) 2);
 
-    public void setCycle(boolean cycle) {
-        this.entityData.set(CYCLE, cycle);
-    }
+		private final byte index;
+
+		PatrolMode(byte index) {
+			this.index = index;
+		}
+
+		public byte getIndex() {
+			return index;
+		}
+
+		public PatrolMode getNext() {
+			PatrolMode[] values = values();
+			return values[(ordinal() + 1) % values.length];
+		}
+
+		public static PatrolMode fromIndex(byte index) {
+			for (PatrolMode m : values()) {
+				if (m.index == index) return m;
+			}
+			return LINE;
+		}
+	}
+
+	public byte getPatrolMode() {
+		return this.entityData.get(PATROL_MODE);
+	}
+
+	public void setPatrolMode(byte mode) {
+		this.entityData.set(PATROL_MODE, mode);
+		this.entityData.set(CYCLE, mode == PatrolMode.CYCLE.getIndex());
+	}
+
+	// 기존 boolean 호환 유지
+	public void setCycle(boolean cycle) {
+		setPatrolMode(cycle ? PatrolMode.CYCLE.getIndex() : PatrolMode.LINE.getIndex());
+	}
+
+	public boolean getCycle() {
+		return getPatrolMode() == PatrolMode.CYCLE.getIndex();
+	}
 
     public void setWaitTimeInMin(int wait_time_in_min) {
         this.entityData.set(WAIT_TIME_IN_MIN, wait_time_in_min);
@@ -586,10 +654,6 @@ public boolean returning;
 
     public byte getPatrollingState() {
         return this.entityData.get(PATROLLING_STATE);
-    }
-
-    public boolean getCycle() {
-        return this.entityData.get(CYCLE);
     }
 
     public int getWaitTimeInMin() {

@@ -152,8 +152,8 @@ public abstract class AbstractRecruitEntity extends AbstractInventoryEntity{
 	private DamageSource handlingDamageSource;
 	protected LandVehicleController landVehicleController;
 	// [수정됨] 외부에서 접근 및 수정이 가능하도록 public 필드로 승격
-    public double baseSearchRange = 90.0D;       // 기본 병사 탐지 거리
-    public double leaderSearchRange = 150.0D;    // 지휘관 탐지 거리
+    public double baseSearchRange = 80.0D;       // 기본 병사 탐지 거리
+    public double leaderSearchRange = 128.0D;    // 지휘관 탐지 거리
     public double giveUpFactor = 1.1D;           // 추격 포기 거리 배율 (감지 거리의 1.1배)
 	private LivingEntity cachedProtectingMob;
 	private int protectingMobCacheTick = -1;

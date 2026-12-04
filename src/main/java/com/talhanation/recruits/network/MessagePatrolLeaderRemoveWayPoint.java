@@ -37,9 +37,18 @@ public class MessagePatrolLeaderRemoveWayPoint implements Message<MessagePatrolL
         ).forEach((merchant) -> this.removeLastWayPoint(player, merchant));
     }
 
-    private void removeLastWayPoint(ServerPlayer player, AbstractLeaderEntity leaderEntity) {
+	private void removeLastWayPoint(ServerPlayer player, AbstractLeaderEntity leaderEntity) {
         if (!leaderEntity.WAYPOINTS.isEmpty()) leaderEntity.WAYPOINTS.pop();
         if (!leaderEntity.WAYPOINT_ITEMS.isEmpty()) leaderEntity.WAYPOINT_ITEMS.pop();
+
+        if (leaderEntity.WAYPOINTS.isEmpty()) {
+            leaderEntity.setWaypointIndex(0);
+            leaderEntity.currentWaypoint = null;
+        } else if (leaderEntity.getWaypointIndex() >= leaderEntity.WAYPOINTS.size()) {
+            int clampedIndex = leaderEntity.WAYPOINTS.size() - 1;
+            leaderEntity.setWaypointIndex(clampedIndex);
+            leaderEntity.currentWaypoint = leaderEntity.WAYPOINTS.get(clampedIndex);
+        }
 
         Main.SIMPLE_CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new MessageToClientUpdateLeaderScreen(leaderEntity.WAYPOINTS, leaderEntity.WAYPOINT_ITEMS, leaderEntity.getArmySize()));
     }

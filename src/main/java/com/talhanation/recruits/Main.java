@@ -197,6 +197,7 @@ public class Main {
                 MessageToClientOpenMessengerAnswerScreen.class,
 				MessageTogglePvPGroup.class,
 				MessageFactionBankAction.class,
+				MessagePatrolLeaderSetEnemyAction.class,
 				MessageTogglePvP.class
         };
 

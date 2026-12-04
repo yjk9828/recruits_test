@@ -10,18 +10,17 @@ import net.minecraftforge.network.NetworkEvent;
 import java.util.Objects;
 import java.util.UUID;
 
-
 public class MessagePatrolLeaderSetCycle implements Message<MessagePatrolLeaderSetCycle> {
 
     private UUID recruit;
-    private boolean cycle;
+    private byte mode;
 
     public MessagePatrolLeaderSetCycle() {
     }
 
-    public MessagePatrolLeaderSetCycle(UUID recruit, boolean cycle) {
+    public MessagePatrolLeaderSetCycle(UUID recruit, byte mode) {
         this.recruit = recruit;
-        this.cycle = cycle;
+        this.mode = mode;
     }
 
     public Dist getExecutingSide() {
@@ -34,17 +33,17 @@ public class MessagePatrolLeaderSetCycle implements Message<MessagePatrolLeaderS
                 AbstractLeaderEntity.class,
                 player.getBoundingBox().inflate(100.0D),
                 (leader) -> leader.getUUID().equals(this.recruit)
-        ).forEach(leader -> leader.setCycle(this.cycle));
+        ).forEach(leader -> leader.setPatrolMode(this.mode));
     }
 
     public MessagePatrolLeaderSetCycle fromBytes(FriendlyByteBuf buf) {
         this.recruit = buf.readUUID();
-        this.cycle = buf.readBoolean();
+        this.mode = buf.readByte();
         return this;
     }
 
     public void toBytes(FriendlyByteBuf buf) {
         buf.writeUUID(this.recruit);
-        buf.writeBoolean(this.cycle);
+        buf.writeByte(this.mode);
     }
 }

@@ -44,8 +44,8 @@ public class PatrolLeaderScreen extends ScreenBase<PatrolLeaderContainer> {
     public static List<ItemStack> waypointItems = new ArrayList<>();
     private int leftPos;
     private int topPos;
-    private boolean cycle;
-    private boolean fastPatrolling;
+    //private boolean cycle;
+	private AbstractLeaderEntity.PatrolMode patrolMode;
     private AbstractLeaderEntity.State state;
     private AbstractLeaderEntity.InfoMode infoMode;
     private static final MutableComponent TOOLTIP_START = Component.translatable("gui.recruits.inv.tooltip.patrol_leader_start");
@@ -83,6 +83,13 @@ public class PatrolLeaderScreen extends ScreenBase<PatrolLeaderContainer> {
     private static final int fontColor = 4210752;
     private ForgeSlider waitSlider;
     private final int offset = 88;
+	
+	private AbstractLeaderEntity.PatrolSpeed patrolSpeed;
+	private AbstractLeaderEntity.EnemyAction enemyAction;
+	private int waitTimeInMin;	
+		
+	
+	
     public PatrolLeaderScreen(PatrolLeaderContainer container, Inventory playerInventory, Component title) {
         super(RESOURCE_LOCATION, container, playerInventory, Component.literal(""));
         this.imageWidth = 384;
@@ -91,19 +98,21 @@ public class PatrolLeaderScreen extends ScreenBase<PatrolLeaderContainer> {
         this.recruit = container.getRecruit();
     }
 
-    @Override
-    protected void init() {
-        super.init();
-        this.leftPos = this.offset + (this.width - this.imageWidth) / 2;
-        this.topPos = (this.height - this.imageHeight) / 2;
-        this.cycle = recruit.getCycle();
-        this.fastPatrolling = recruit.getFastPatrolling();
-        this.state = AbstractLeaderEntity.State.fromIndex(recruit.getPatrollingState());
-        this.infoMode = AbstractLeaderEntity.InfoMode.fromIndex(recruit.getInfoMode());
-        this.setButtons();
-        this.setHoverAreas();
-    }
-
+	@Override
+	protected void init() {
+		super.init();
+		this.leftPos = this.offset + (this.width - this.imageWidth) / 2;
+		this.topPos = (this.height - this.imageHeight) / 2;
+		//this.cycle = recruit.getCycle();
+		this.patrolMode = AbstractLeaderEntity.PatrolMode.fromIndex(recruit.getPatrolMode());
+		this.patrolSpeed = AbstractLeaderEntity.PatrolSpeed.fromIndex(recruit.getPatrolSpeed());
+		this.enemyAction = AbstractLeaderEntity.EnemyAction.fromIndex(recruit.getEnemyAction());
+		this.waitTimeInMin = recruit.getWaitTimeInMin();
+		this.state = AbstractLeaderEntity.State.fromIndex(recruit.getPatrollingState());
+		this.infoMode = AbstractLeaderEntity.InfoMode.fromIndex(recruit.getInfoMode());
+		this.setButtons();
+		this.setHoverAreas();
+	}
 
     protected void renderBg(GuiGraphics guiGraphics, float partialTicks, int mouseX, int mouseY) {
         RenderSystem.setShader(GameRenderer::getPositionTexShader);
@@ -121,70 +130,122 @@ public class PatrolLeaderScreen extends ScreenBase<PatrolLeaderContainer> {
         this.hoverAreas.add(hoverAreaChest);
     }
 
-    private void setButtons(){
-        this.clearWidgets();
+	private void setButtons() {
+		this.clearWidgets();
 
-        this.setPageButtons();
-        this.setWaypointButtons();
-        this.setCoordinatesBoxes();
+		this.setPageButtons();
+		this.setWaypointButtons();
+		this.setCoordinatesBoxes();
+		this.setAssignButton();
 
-        this.setAssignButton();
+		Component startString;
+		Component startToolTip;
+		if (state != AbstractLeaderEntity.State.PAUSED) {
+			startString = BUTTON_START;
+			startToolTip = TOOLTIP_START;
+		} else {
+			startString = BUTTON_RESUME;
+			startToolTip = TOOLTIP_RESUME;
+		}
 
-        Component startString;
-        Component startToolTip;
-        if (state != AbstractLeaderEntity.State.PAUSED) {// 2 = paused
-            startString = BUTTON_START;
-            startToolTip = TOOLTIP_START;
-        } else {
-            startString = BUTTON_RESUME;
-            startToolTip = TOOLTIP_RESUME;
-        }
+		Component stopString;
+		Component stopToolTip;
+		if (state != AbstractLeaderEntity.State.PATROLLING) {
+			stopString = BUTTON_STOP;
+			stopToolTip = TOOLTIP_STOP;
+		} else {
+			stopString = BUTTON_PAUSE;
+			stopToolTip = TOOLTIP_PAUSE;
+		}
 
-        Component stopString;
-        Component stopToolTip;
-        if (state != AbstractLeaderEntity.State.PATROLLING) { // 1 = patrolling/started
-            stopString = BUTTON_STOP;
-            stopToolTip = TOOLTIP_STOP;
-        } else {
-            stopString = BUTTON_PAUSE;
-            stopToolTip = TOOLTIP_PAUSE;
-        }
+		Component cycleString = switch (this.patrolMode) {
+			case LINE -> BUTTON_LINE;
+			case CYCLE -> BUTTON_CYCLE;
+			case STAY -> Component.literal("Stay");
+		};
+		//Component cycleToolTip = cycle ? TOOLTIP_CYCLE : TOOLTIP_LINE;
+		Component cycleToolTip = switch (this.patrolMode) {
+			case LINE -> TOOLTIP_LINE;
+			case CYCLE -> TOOLTIP_CYCLE;
+			case STAY -> Component.literal("Stay at the last waypoint after reaching it");
+		};		
+		this.setCycleButton(cycleString, cycleToolTip);
 
-        Component cycleString = cycle ? BUTTON_CYCLE : BUTTON_LINE;
-        Component cycleToolTip = cycle ? TOOLTIP_CYCLE : TOOLTIP_LINE;
-        this.setCycleButton(cycleString, cycleToolTip);
+		this.setStartButtons(startString, startToolTip);
+		this.setStopButtons(state, stopString, stopToolTip);
 
-        this.setStartButtons(startString, startToolTip);
-        this.setStopButtons(state, stopString, stopToolTip);
+		Component infoModeString = switch (infoMode) {
+			case ALL -> INFO_MODE_ALL;
+			case HOSTILE -> INFO_MODE_HOSTILE;
+			case ENEMY -> INFO_MODE_ENEMY;
+			case NONE -> INFO_MODE_NONE;
+		};
+		this.setNotificationButton(infoModeString);
+		this.setSpeedAndWaitButtons();
 
-
-        Component infoModeString = null;
-
-        switch (infoMode){
-            case ALL -> infoModeString = INFO_MODE_ALL;
-            case HOSTILE -> infoModeString = INFO_MODE_HOSTILE;
-            case ENEMY -> infoModeString = INFO_MODE_ENEMY;
-            case NONE -> infoModeString = INFO_MODE_NONE;
-        }
-        this.setNotificationButton(infoModeString);
-
-
-        Component fastPatrollingString = fastPatrolling ? BUTTON_FAST : BUTTON_NORMAL;
-        this.setFastPatrollingButton(fastPatrollingString);
-
-        setInfoButton();
-    }
+		setInfoButton();
+	}
 
 
-    private void setNotificationButton(Component infoModeString) {
-        Button infoButton = addRenderableWidget(new ExtendedButton(leftPos + 216, topPos + 62, 50, 20, infoModeString, button -> {
-            this.infoMode = this.infoMode.getNext();
-            Main.SIMPLE_CHANNEL.sendToServer(new MessagePatrolLeaderSetInfoMode(recruit.getUUID(), this.infoMode.getIndex()));
-            this.setButtons();
-        }
-        ));
-        infoButton.setTooltip(Tooltip.create(TOOLTIP_INFO_MODE));
-    }
+	private void setNotificationButton(Component infoModeString) {
+		Button infoButton = addRenderableWidget(new ExtendedButton(leftPos + 216, topPos + 62, 52, 20, infoModeString, button -> {
+			this.infoMode = this.infoMode.getNext();
+			Main.SIMPLE_CHANNEL.sendToServer(new MessagePatrolLeaderSetInfoMode(recruit.getUUID(), this.infoMode.getIndex()));
+			this.setButtons();
+		}));
+
+		Component infoTooltip = (recruit instanceof CaptainEntity)
+				? Component.literal("Report & Cannon Target Filter (None stops cannon firing)")
+				: TOOLTIP_INFO_MODE;
+		infoButton.setTooltip(Tooltip.create(infoTooltip));
+
+		String actionLabel = switch (this.enemyAction) {
+			case CHARGE -> "On: Charge";
+			case HOLD -> "On: Hold";
+			case KEEP_PATROLLING -> "On: Keep";
+		};
+		Button enemyActionButton = addRenderableWidget(new ExtendedButton(leftPos + 270, topPos + 62, 56, 20,
+				Component.literal(actionLabel), button -> {
+			this.enemyAction = this.enemyAction.getNext();
+			Main.SIMPLE_CHANNEL.sendToServer(new MessagePatrolLeaderSetEnemyAction(recruit.getUUID(), this.enemyAction.getIndex()));
+			this.setButtons();
+		}));
+		enemyActionButton.setTooltip(Tooltip.create(Component.literal("Enemy Action: Charge / Hold / Keep Patrolling")));
+	}
+	// 5. PatrolSpeed("Normal") 활성화 + WaitTime 버튼
+	private void setSpeedAndWaitButtons() {
+		String speedLabel = switch (this.patrolSpeed) {
+			case SLOW -> "Slow";
+			case NORMAL -> "Normal";
+			case FAST -> "Fast";
+		};
+
+		Button speedButton = addRenderableWidget(new ExtendedButton(leftPos + 216, topPos + 90, 52, 20,
+				Component.literal(speedLabel), button -> {
+			byte nextIndex = (byte) ((this.patrolSpeed.getIndex() + 1) % AbstractLeaderEntity.PatrolSpeed.values().length);
+			this.patrolSpeed = AbstractLeaderEntity.PatrolSpeed.fromIndex(nextIndex);
+			Main.SIMPLE_CHANNEL.sendToServer(new MessagePatrolLeaderSetPatrollingSpeed(recruit.getUUID(), nextIndex));
+			this.setButtons();
+		}));
+		speedButton.active = true;
+		speedButton.setTooltip(Tooltip.create(TOOLTIP_FAST_PATROLLING));
+
+		int[] waitPresets = {0, 1, 2, 5, 10};
+		Button waitButton = addRenderableWidget(new ExtendedButton(leftPos + 270, topPos + 90, 56, 20,
+				Component.literal("Wait: " + this.waitTimeInMin + "m"), button -> {
+			int nextWait = 0;
+			for (int i = 0; i < waitPresets.length; i++) {
+				if (waitPresets[i] == this.waitTimeInMin) {
+					nextWait = waitPresets[(i + 1) % waitPresets.length];
+					break;
+				}
+			}
+			this.waitTimeInMin = nextWait;
+			Main.SIMPLE_CHANNEL.sendToServer(new MessagePatrolLeaderSetWaitTime(recruit.getUUID(), nextWait));
+			this.setButtons();
+		}));
+		waitButton.setTooltip(Tooltip.create(Component.literal("Waypoint Wait Time (minutes)")));
+	}
 
     private void setInfoButton() {
         Button infoButton = addRenderableWidget(new ExtendedButton(leftPos + 216, topPos + 11, 20, 20, Component.literal("i"), button -> {
@@ -250,35 +311,21 @@ public class PatrolLeaderScreen extends ScreenBase<PatrolLeaderContainer> {
         addRenderableWidget(waitSlider);
     }
 
-    public void setCycleButton(Component cycle, Component tooltip) {
+	public void setCycleButton(Component cycle, Component tooltip) {
         Button cycleButton = addRenderableWidget(new ExtendedButton(leftPos + 105, topPos + 11, 40, 20, cycle,
             button -> {
-                this.cycle = !this.cycle;
-                Main.SIMPLE_CHANNEL.sendToServer(new MessagePatrolLeaderSetCycle(this.recruit.getUUID(), this.cycle));
+                this.patrolMode = this.patrolMode.getNext();
+                Main.SIMPLE_CHANNEL.sendToServer(new MessagePatrolLeaderSetCycle(this.recruit.getUUID(), this.patrolMode.getIndex()));
                 this.setButtons();
             }
         ));
 
         cycleButton.setTooltip(Tooltip.create(tooltip));
-        if(recruit instanceof CaptainEntity && !(recruit.getVehicle() instanceof Boat)){
-            cycleButton.active =  false;
-        }
-        else
+        if (recruit instanceof CaptainEntity && !(recruit.getVehicle() instanceof Boat)) {
+            cycleButton.active = false;
+        } else {
             cycleButton.active = (state == AbstractLeaderEntity.State.STOPPED || state == AbstractLeaderEntity.State.IDLE);
-    }
-
-    public void setFastPatrollingButton(Component cycle) {
-        Button buttonFastPatrolling = addRenderableWidget(new ExtendedButton(leftPos + 216, topPos + 92, 50, 20, cycle,
-                button -> {
-                    this.fastPatrolling = !this.fastPatrolling;
-                    Main.SIMPLE_CHANNEL.sendToServer(new MessagePatrolLeaderSetPatrollingSpeed(this.recruit.getUUID(), this.fastPatrolling));
-
-                    this.setButtons();
-                }
-
-        ));
-        buttonFastPatrolling.active = false;
-        buttonFastPatrolling.setTooltip(Tooltip.create(TOOLTIP_FAST_PATROLLING));
+        }
     }
     public void setStartButtons(Component start, Component tooltip) {
         Button startButton = addRenderableWidget(new ExtendedButton(leftPos + 19, topPos + 11, 40, 20, start,
