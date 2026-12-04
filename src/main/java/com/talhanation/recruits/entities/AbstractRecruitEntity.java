@@ -2892,27 +2892,38 @@ public abstract class AbstractRecruitEntity extends AbstractInventoryEntity{
         return false;
     }
 
-    // [신규] 텔레포트 조건 검사 및 실행
     private void checkCompassTeleport() {
-        // 1. 따라가기(Follow) 상태가 아니면 작동 안 함
-        if (this.getFollowState() != 1) return;
-
-        // 2. 주인이 없거나 죽었으면 작동 안 함
-        LivingEntity owner = this.getOwner();
-        if (owner == null || !owner.isAlive()) return;
-
-        // 3. 탑승 중이거나(말, 배 등), 앉아있거나, 비행 중이면 작동 안 함 (안전 장치)
+        if (this.level().isClientSide()) return;
         if (this.isPassenger() || this.isLeashed()) return;
-
-        // 4. 거리 체크: 12블록(거리제곱 144) 이상 떨어졌을 때만
-        double distanceSq = this.distanceToSqr(owner);
-        if (distanceSq < 576.0D) return;
-
-        // 5. [핵심] 인벤토리에 나침반이 있는지 확인
         if (!hasCompass()) return;
 
-        // 6. 텔레포트 시도
-        this.tryToTeleportNearEntity(owner);
+        LivingEntity teleportTarget = null;
+
+        // 1. Follow 상태(1)일 때 주인 기준
+        if (this.getFollowState() == 1) {
+            Player owner = this.getOwner();
+            if (owner != null && owner.isAlive() && owner.level() == this.level()) {
+                teleportTarget = owner;
+            }
+        }
+        // 2. Protect 상태(getShouldProtect() 또는 followState == 5)일 때 호위 대상 기준
+        else if (this.getShouldProtect() || this.getFollowState() == 5) {
+            LivingEntity protecting = this.getProtectingMob();
+            if (protecting == null && this.getProtectUUID() != null && this.level() instanceof ServerLevel serverLevel) {
+                Entity entity = serverLevel.getEntity(this.getProtectUUID());
+                if (entity instanceof LivingEntity living && living.isAlive() && living.level() == this.level()) {
+                    protecting = living;
+                }
+            }
+            teleportTarget = protecting;
+        }
+
+        if (teleportTarget == null) return;
+
+        // 기존 거리 기준(24블록 = 576.0D) 유지 — 필요시 protect용 거리/쿨다운 별도 분리 가능
+        if (this.distanceToSqr(teleportTarget) < 576.0D) return;
+
+        this.tryToTeleportNearEntity(teleportTarget);
     }
 
 	private void tryToTeleportNearEntity(LivingEntity target) {
