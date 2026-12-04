@@ -26,42 +26,47 @@ public class PatrolLeaderAttackController implements IAttackController {
         this.leader = recruit;
     }
 
-    public void start(){
-        if(!this.leader.getCommandSenderWorld().isClientSide() && leader.enemyArmy != null && leader.army != null){
+	public void start() {
+        if (!this.leader.getCommandSenderWorld().isClientSide() && leader.enemyArmy != null && leader.army != null) {
             double distanceToTarget = this.leader.army.getPosition().distanceToSqr(leader.enemyArmy.getPosition());
 
             this.leader.army.updateArmy();
             this.leader.enemyArmy.updateArmy();
 
-            if(leader.enemyArmy.size() == 0){
+            if (leader.enemyArmy.size() == 0) {
                 // enemy army defeated
                 this.leader.enemyArmy = null;
                 return;
             }
-            //To far from init pos -> enemy army is retreating
-            if(initPos != null && initPos.distanceToSqr(this.leader.army.getPosition()) > 5000){
+            // To far from init pos -> enemy army is retreating
+            if (initPos != null && initPos.distanceToSqr(this.leader.army.getPosition()) > 5000) {
                 this.leader.enemyArmy = null;
                 return;
             }
 
             RecruitCommanderUtil.setRecruitsAggroState(this.leader.army.getAllRecruitUnits(), leader.getState());
-            RecruitCommanderUtil.setRecruitsMoveSpeed( this.leader.army.getAllRecruitUnits(),1.0F);
+            RecruitCommanderUtil.setRecruitsMoveSpeed(this.leader.army.getAllRecruitUnits(), 1.0F);
 
             this.setRecruitsTargets();
 
-            // [복구됨] 스마트 보고 로직 실행 (InfoMode 체크 포함)
+            // 스마트 보고 로직 실행 (InfoMode 체크 포함)
             tryReportEncounter();
 
-            if(distanceToTarget < 2500) {
-                if(isArmyScattered()){
+            if (leader.getEnemyAction() == AbstractLeaderEntity.EnemyAction.HOLD.getIndex()) {
+                this.leader.getNavigation().stop();
+                leader.commandCooldown = 200;
+                return;
+            }
+
+            if (distanceToTarget < 2500) {
+                if (isArmyScattered()) {
                     regroupArmy();
                     return;
                 }
                 leader.commandCooldown = 400;
                 commandArmy(this.leader.army, this.leader.enemyArmy);
-            }
-            else{
-                // [유지] Hold Position 상태가 아닐 때만 접근
+            } else {
+                // Hold Position 상태가 아닐 때만 접근
                 if (!leader.getShouldHoldPos()) {
                     forwarding();
                 }

@@ -56,6 +56,8 @@ public abstract class AbstractLeaderEntity extends AbstractChunkLoaderEntity imp
     private static final EntityDataAccessor<Byte> INFO_MODE = SynchedEntityData.defineId(AbstractLeaderEntity.class, EntityDataSerializers.BYTE);
     // 시야 범위 설정용 변수 (128/200 토글용 - 사용 안 하더라도 GUI 호환성을 위해 유지)
     private static final EntityDataAccessor<Boolean> LONG_RANGE_MODE = SynchedEntityData.defineId(AbstractLeaderEntity.class, EntityDataSerializers.BOOLEAN);
+	private static final EntityDataAccessor<Byte> PATROL_SPEED = SynchedEntityData.defineId(AbstractLeaderEntity.class, EntityDataSerializers.BYTE);
+	private static final EntityDataAccessor<Byte> ENEMY_ACTION = SynchedEntityData.defineId(AbstractLeaderEntity.class, EntityDataSerializers.BYTE);
 
 public boolean returning;
     public boolean retreating;
@@ -90,6 +92,8 @@ public boolean returning;
         this.entityData.define(FAST_PATROLLING, false);
         this.entityData.define(PATROLLING_STATE, (byte) 3);
         this.entityData.define(INFO_MODE, (byte) 0);
+		this.entityData.define(PATROL_SPEED, (byte) 1); // 0=SLOW, 1=NORMAL, 2=FAST
+		this.entityData.define(ENEMY_ACTION, (byte) 0); // 0=CHARGE, 1=HOLD, 2=KEEP_PATROLLING
     }
 
     public void addAdditionalSaveData(CompoundTag nbt) {
@@ -107,6 +111,8 @@ public boolean returning;
         nbt.putBoolean("fastPatrolling", this.getFastPatrolling());
         nbt.putInt("waitForRecruitsUpkeepTime", this.waitForRecruitsUpkeepTime);
         nbt.putInt("infoCooldown", this.infoCooldown);
+		nbt.putByte("patrolSpeed", this.getPatrolSpeed());
+		nbt.putByte("enemyAction", this.getEnemyAction());
 
         ListTag waypointItems = new ListTag();
         for (int i = 0; i < WAYPOINT_ITEMS.size(); ++i) {
@@ -137,15 +143,32 @@ public boolean returning;
         if(army != null) army.save(armyTag);
         nbt.put("ArmyData", armyTag);
     }
+	private static State safeStateFromIndex(byte index, State fallback) {
+        for (State s : State.values()) {
+            if (s.getIndex() == index) return s;
+        }
+        return fallback;
+    }
 
-    public void readAdditionalSaveData(CompoundTag nbt) {
+	public void readAdditionalSaveData(CompoundTag nbt) {
         super.readAdditionalSaveData(nbt);
 
         this.setWaypointIndex(nbt.getInt("waypoint_index"));
         this.setWaitTimeInMin(nbt.getInt("wait_time_in_min"));
         this.setCycle(nbt.getBoolean("cycle"));
-        this.setPatrolState(State.fromIndex(nbt.getByte("patrolState")));
-        this.prevState = State.fromIndex(nbt.getByte("prevPatrolState"));
+
+        if (nbt.contains("prevPatrolState")) {
+            this.prevState = safeStateFromIndex(nbt.getByte("prevPatrolState"), State.IDLE);
+        } else {
+            this.prevState = State.IDLE;
+        }
+
+        if (nbt.contains("patrolState")) {
+            this.setPatrolState(safeStateFromIndex(nbt.getByte("patrolState"), State.IDLE));
+        } else {
+            this.setPatrolState(State.IDLE);
+        }
+
         this.returning = nbt.getBoolean("returning");
         this.retreating = nbt.getBoolean("retreating");
         this.waitingTime = nbt.getInt("waiting_time");
@@ -153,7 +176,16 @@ public boolean returning;
         this.infoCooldown = nbt.getInt("infoCooldown");
         this.setInfoMode(nbt.getByte("infoMode"));
         this.ownerName = nbt.getString("ownerName");
-        this.setFastPatrolling(nbt.getBoolean("fastPatrolling"));
+
+        if (nbt.contains("patrolSpeed")) {
+            this.setPatrolSpeed(nbt.getByte("patrolSpeed"));
+        } else {
+            this.setPatrolSpeed(nbt.getBoolean("fastPatrolling") ? PatrolSpeed.FAST.getIndex() : PatrolSpeed.NORMAL.getIndex());
+        }
+
+        if (nbt.contains("enemyAction")) {
+            this.setEnemyAction(nbt.getByte("enemyAction"));
+        }
 
         ListTag waypointItems = nbt.getList("WaypointItems", 10);
         for (int i = 0; i < waypointItems.size(); ++i) {
@@ -167,9 +199,9 @@ public boolean returning;
         for (int i = 0; i < waypoints.size(); ++i) {
             CompoundTag compoundnbt = waypoints.getCompound(i);
             BlockPos pos = new BlockPos(
-                    (int)compoundnbt.getDouble("PosX"),
-                    (int)compoundnbt.getDouble("PosY"),
-                    (int)compoundnbt.getDouble("PosZ"));
+                    (int) compoundnbt.getDouble("PosX"),
+                    (int) compoundnbt.getDouble("PosY"),
+                    (int) compoundnbt.getDouble("PosZ"));
             this.WAYPOINTS.push(pos);
         }
 
@@ -308,39 +340,42 @@ public boolean returning;
         return false;
     }
 
-    // [최종 수정] 200칸 고정 탐색 (버튼 로직 제거)
-    private void checkForPotentialEnemies() {
-        if(!level().isClientSide()){
-            // 거리: 200칸 고정
-            double scanRange = 150.0D; 
-            double scanRangeSqr = scanRange * scanRange;
+	private void checkForPotentialEnemies() {
+		if (!level().isClientSide()) {
+			double scanRange = 150.0D;
+			double scanRangeSqr = scanRange * scanRange;
 
-            List<LivingEntity> targets = this.getCommandSenderWorld().getEntitiesOfClass(LivingEntity.class, this.getBoundingBox().inflate(scanRange)).stream()
-                    .filter((target) -> {
-                        // 거리 체크
-                        if (this.distanceToSqr(target) > scanRangeSqr) return false;
-                        
-                        // 공격 대상 확인 (피아식별)
-                        if (!shouldAttack(target)) return false;
-                        
-                        // 시야 체크: 거리가 멀면(50칸 이상) 무조건 RayTrace 사용 (128칸 벽 뚫기)
-                        double distSqr = this.distanceToSqr(target);
-                        if (distSqr > 2500) { 
-                            if (!canSeeTargetLongRange(target)) return false;
-                        } else {
-                            if (!this.hasLineOfSight(target)) return false;
-                        }
+			List<LivingEntity> targets = this.getCommandSenderWorld().getEntitiesOfClass(LivingEntity.class, this.getBoundingBox().inflate(scanRange)).stream()
+					.filter((target) -> {
+						if (this.distanceToSqr(target) > scanRangeSqr) return false;
+						if (!shouldAttack(target)) return false;
 
-                        return !target.isUnderWater();
-                    })
-                    .toList();
+						double distSqr = this.distanceToSqr(target);
+						if (distSqr > 2500) {
+							if (!canSeeTargetLongRange(target)) return false;
+						} else {
+							if (!this.hasLineOfSight(target)) return false;
+						}
 
-            if(targets.isEmpty()) return;
+						return !target.isUnderWater();
+					})
+					.toList();
 
-            this.enemyArmy = new NPCArmy((ServerLevel) level(), targets, null);
-            if(state != State.ATTACKING && canAttackWhilePatrolling()) this.setPatrolState(State.ATTACKING);
-        }
-    }
+			if (targets.isEmpty()) return;
+
+			this.enemyArmy = new NPCArmy((ServerLevel) level(), targets, null);
+
+			EnemyAction action = EnemyAction.fromIndex(getEnemyAction());
+			if (action == EnemyAction.KEEP_PATROLLING) return; // 적 발견 시 무시하고 순찰 계속
+
+			if (state != State.ATTACKING && canAttackWhilePatrolling()) {
+				if (action == EnemyAction.HOLD) {
+					this.getNavigation().stop(); // 지휘관은 제자리에서 부대 요격 유도
+				}
+				this.setPatrolState(State.ATTACKING);
+			}
+		}
+	}
 
     // 128칸 제한 없는 장거리 시야 체크 (RayTrace)
     protected boolean canSeeTargetLongRange(Entity target) {
@@ -354,9 +389,10 @@ public boolean returning;
         )).getType() == net.minecraft.world.phys.HitResult.Type.MISS;
     }
 
-    public boolean canAttackWhilePatrolling() {
-        return true;
-    }
+	public boolean canAttackWhilePatrolling() {
+		EnemyAction action = EnemyAction.fromIndex(getEnemyAction());
+		return action == EnemyAction.CHARGE || action == EnemyAction.HOLD;
+	}
 
     @Override
     public void setState(int state) {
@@ -423,23 +459,22 @@ public boolean returning;
         return 5D;
     }
 
-    protected void moveToCurrentWaypoint() {
-        if(this.tickCount % 20 == 0){
-            this.getNavigation().moveTo(currentWaypoint.getX(), currentWaypoint.getY(), currentWaypoint.getZ(), this.getFastPatrolling() ? 1F : 0.6F);
-            Vec3 forward = this.position().vectorTo(this.currentWaypoint.getCenter());
+	protected void moveToCurrentWaypoint() {
+		if (this.tickCount % 20 == 0) {
+			float patrolMoveSpeed = PatrolSpeed.fromIndex(getPatrolSpeed()).toSpeed();
+			this.getNavigation().moveTo(currentWaypoint.getX(), currentWaypoint.getY(), currentWaypoint.getZ(), patrolMoveSpeed);
+			Vec3 forward = this.position().vectorTo(this.currentWaypoint.getCenter());
 
-            if(army != null){
-                FormationUtils.lineFormation(forward.normalize(), army.getAllRecruitUnits(), this.position(), 4, 1.75);
-                RecruitCommanderUtil.setRecruitsPatrolMoveSpeed(army.getAllRecruitUnits(),0.7F, 60);
-            }
+			if (army != null) {
+				FormationUtils.lineFormation(forward.normalize(), army.getAllRecruitUnits(), this.position(), 4, 1.75);
+				RecruitCommanderUtil.setRecruitsPatrolMoveSpeed(army.getAllRecruitUnits(), 0.7F, 60);
+			}
+		}
 
-            //this.setRecruitsToMove(this.currentWaypoint);
-        }
-
-        if (horizontalCollision || minorHorizontalCollision) {
-            this.getJumpControl().jump();
-        }
-    }
+		if (horizontalCollision || minorHorizontalCollision) {
+			this.getJumpControl().jump();
+		}
+	}
 
     public void setPatrolState(State state){
         if (this.state == State.ATTACKING && state != State.ATTACKING) {
@@ -565,12 +600,87 @@ public boolean returning;
         return this.entityData.get(WAYPOINT_INDEX);
     }
 
-    public void setFastPatrolling(boolean fastPatrolling) {
-        this.entityData.set(FAST_PATROLLING, fastPatrolling);
+	public enum PatrolSpeed {
+		SLOW((byte) 0),
+		NORMAL((byte) 1),
+		FAST((byte) 2);
+
+		private final byte index;
+
+		PatrolSpeed(byte index) {
+			this.index = index;
+		}
+
+		public byte getIndex() {
+			return index;
+		}
+
+		public static PatrolSpeed fromIndex(byte index) {
+			for (PatrolSpeed s : values()) {
+				if (s.index == index) return s;
+			}
+			return NORMAL;
+		}
+
+		public float toSpeed() {
+			return switch (this) {
+				case SLOW -> 0.4F;
+				case NORMAL -> 0.6F;
+				case FAST -> 1.0F;
+			};
+		}
+	}
+
+	public enum EnemyAction {
+		CHARGE((byte) 0),
+		HOLD((byte) 1),
+		KEEP_PATROLLING((byte) 2);
+
+		private final byte index;
+
+		EnemyAction(byte index) {
+			this.index = index;
+		}
+
+		public byte getIndex() {
+			return index;
+		}
+
+		public EnemyAction getNext() {
+			EnemyAction[] values = values();
+			return values[(ordinal() + 1) % values.length];
+		}
+
+		public static EnemyAction fromIndex(byte index) {
+			for (EnemyAction a : values()) {
+				if (a.index == index) return a;
+			}
+			return CHARGE;
+		}
+	}
+
+	public byte getPatrolSpeed() {
+		return this.entityData.get(PATROL_SPEED);
+	}
+
+	public void setPatrolSpeed(byte speed) {
+		this.entityData.set(PATROL_SPEED, speed);
+	}
+
+	public byte getEnemyAction() {
+		return this.entityData.get(ENEMY_ACTION);
+	}
+
+	public void setEnemyAction(byte action) {
+		this.entityData.set(ENEMY_ACTION, action);
+	}
+
+	public void setFastPatrolling(boolean fastPatrolling) {
+        setPatrolSpeed(fastPatrolling ? PatrolSpeed.FAST.getIndex() : PatrolSpeed.NORMAL.getIndex());
     }
 
     public boolean getFastPatrolling() {
-        return false;
+        return getPatrolSpeed() == PatrolSpeed.FAST.getIndex();
     }
 
     public MutableComponent ENEMY_CONTACT(String name, BlockPos pos){
