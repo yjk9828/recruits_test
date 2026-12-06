@@ -9,7 +9,9 @@ import net.minecraftforge.network.NetworkEvent;
 
 import java.util.Objects;
 import java.util.UUID;
-
+import java.util.Optional;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 public class MessagePatrolLeaderSetEnemyAction implements Message<MessagePatrolLeaderSetEnemyAction> {
 
     private UUID recruit;
@@ -27,16 +29,21 @@ public class MessagePatrolLeaderSetEnemyAction implements Message<MessagePatrolL
     public Dist getExecutingSide() {
         return Dist.DEDICATED_SERVER;
     }
-
-    @Override
+	@Override
     public void executeServerSide(NetworkEvent.Context context) {
         ServerPlayer player = Objects.requireNonNull(context.getSender());
-        player.getCommandSenderWorld().getEntitiesOfClass(
-                AbstractLeaderEntity.class,
-                player.getBoundingBox().inflate(100.0D),
-                (leader) -> leader.getUUID().equals(this.recruit) && leader.isAlive()
-        ).forEach((leader) -> leader.setEnemyAction(this.action));
+        context.enqueueWork(() -> findLeaderInLevel(player, this.recruit)
+                .ifPresent(leader -> leader.setEnemyAction(this.action)));
     }
+
+	private static Optional<AbstractLeaderEntity> findLeaderInLevel(ServerPlayer player, UUID leaderUUID) {
+		if (!(player.level() instanceof ServerLevel serverLevel)) return Optional.empty();
+		Entity entity = serverLevel.getEntity(leaderUUID);
+		if (entity instanceof AbstractLeaderEntity leader && leader.isAlive()) {
+			return Optional.of(leader);
+		}
+		return Optional.empty();
+	}
 
     @Override
     public MessagePatrolLeaderSetEnemyAction fromBytes(FriendlyByteBuf buf) {

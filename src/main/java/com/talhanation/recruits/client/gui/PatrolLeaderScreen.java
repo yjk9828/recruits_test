@@ -360,21 +360,29 @@ public class PatrolLeaderScreen extends ScreenBase<PatrolLeaderContainer> {
         startButton.setTooltip(Tooltip.create(tooltip));
         startButton.active = state != AbstractLeaderEntity.State.STOPPED && state != AbstractLeaderEntity.State.IDLE;
     }
+	@Override
     protected void containerTick() {
         super.containerTick();
-        textBoxX.tick();
-        textBoxY.tick();
-        textBoxZ.tick();
+        if (textBoxX != null) {
+            textBoxX.tick();
+        }
+        if (textBoxY != null) {
+            textBoxY.tick();
+        }
+        if (textBoxZ != null) {
+            textBoxZ.tick();
+        }
     }
 
+	@Override
     public boolean mouseClicked(double p_100753_, double p_100754_, int p_100755_) {
-        if (this.textBoxX.isFocused()) {
+        if (this.textBoxX != null && this.textBoxX.isFocused()) {
             this.textBoxX.mouseClicked(p_100753_, p_100754_, p_100755_);
         }
-        if (this.textBoxY.isFocused()) {
+        if (this.textBoxY != null && this.textBoxY.isFocused()) {
             this.textBoxY.mouseClicked(p_100753_, p_100754_, p_100755_);
         }
-        if (this.textBoxZ.isFocused()) {
+        if (this.textBoxZ != null && this.textBoxZ.isFocused()) {
             this.textBoxZ.mouseClicked(p_100753_, p_100754_, p_100755_);
         }
         return super.mouseClicked(p_100753_, p_100754_, p_100755_);

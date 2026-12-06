@@ -198,7 +198,10 @@ public class Main {
 				MessageTogglePvPGroup.class,
 				MessageFactionBankAction.class,
 				MessagePatrolLeaderSetEnemyAction.class,
-				MessageTogglePvP.class
+				MessageTogglePvP.class,
+				MessageToServerRequestGroupInspection.class,
+				MessageToClientUpdateGroupInspection.class,
+				MessageToServerOpenRemoteLeaderScreen.class
         };
 
 

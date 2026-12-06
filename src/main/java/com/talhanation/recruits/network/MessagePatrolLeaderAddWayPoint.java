@@ -20,7 +20,9 @@ import net.minecraftforge.network.PacketDistributor;
 
 import java.util.Objects;
 import java.util.UUID;
-
+import java.util.Optional;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 public class MessagePatrolLeaderAddWayPoint implements Message<MessagePatrolLeaderAddWayPoint> {
     private UUID worker;
     private int x;
@@ -40,15 +42,21 @@ public class MessagePatrolLeaderAddWayPoint implements Message<MessagePatrolLead
     public Dist getExecutingSide() {
         return Dist.DEDICATED_SERVER;
     }
-
+	@Override
     public void executeServerSide(NetworkEvent.Context context) {
         ServerPlayer player = Objects.requireNonNull(context.getSender());
-        player.getCommandSenderWorld().getEntitiesOfClass(
-                AbstractLeaderEntity.class,
-                player.getBoundingBox().inflate(100.0D),
-                v -> v.getUUID().equals(this.worker) && v.isAlive()
-        ).forEach((merchant) -> this.addWayPoint(new BlockPos(x, y, z), player, merchant));
+        context.enqueueWork(() -> findLeaderInLevel(player, this.worker)
+                .ifPresent(leader -> addWayPoint(new BlockPos(this.x, this.y, this.z), player, leader)));
     }
+
+	private static Optional<AbstractLeaderEntity> findLeaderInLevel(ServerPlayer player, UUID leaderUUID) {
+		if (!(player.level() instanceof ServerLevel serverLevel)) return Optional.empty();
+		Entity entity = serverLevel.getEntity(leaderUUID);
+		if (entity instanceof AbstractLeaderEntity leader && leader.isAlive()) {
+			return Optional.of(leader);
+		}
+		return Optional.empty();
+	}
 
     private void addWayPoint(BlockPos pos, Player player, AbstractLeaderEntity leaderEntity) {
         BlockState state = leaderEntity.getCommandSenderWorld().getBlockState(pos);

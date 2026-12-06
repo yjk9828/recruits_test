@@ -45,6 +45,8 @@ public class RecruitsGroupListScreen extends ListScreenBase {
     private final Player player;
     private int gapTop;
     private int gapBottom;
+	private long lastClickTime = 0L;
+	private RecruitsGroup lastClickedGroup = null;
 
     public RecruitsGroupListScreen(Player player){
         super(TITLE,236,0);
@@ -179,20 +181,39 @@ public class RecruitsGroupListScreen extends ListScreenBase {
         }
     }
 
-    @Override
-    public boolean mouseClicked(double x, double y, int z) {
-        if(groupList != null) groupList.mouseClicked(x,y,z);
-        boolean flag = super.mouseClicked(x, y, z);
-        if(this.groupList.getFocused() != null){
-            this.selected = this.groupList.getFocused().getGroup();
-            
-            // [FIXED] selected.id -> selected.getId() 로 변경
-            this.editButton.active = selected.getId() != 0;
-            this.removeButton.active =  selected.getId() != 0;
-        }
+	// mouseClicked 내부에서 더블클릭 판정 처리
+	@Override
+	public boolean mouseClicked(double x, double y, int z) {
+		if (groupList != null) groupList.mouseClicked(x, y, z);
+		boolean flag = super.mouseClicked(x, y, z);
+		if (this.groupList.getFocused() != null) {
+			RecruitsGroup clickedGroup = this.groupList.getFocused().getGroup();
+			long now = System.currentTimeMillis();
 
-        return flag;
-    }
+			boolean isDoubleClick = (z == 0)
+					&& clickedGroup != null
+					&& this.lastClickedGroup != null
+					&& clickedGroup.equals(this.lastClickedGroup)
+					&& (now - this.lastClickTime) <= 250L;
+
+			this.lastClickTime = now;
+			this.lastClickedGroup = clickedGroup;
+			this.selected = clickedGroup;
+
+			if (this.editButton != null && this.selected != null) {
+				this.editButton.active = this.selected.getId() != 0;
+			}
+			if (this.removeButton != null && this.selected != null) {
+				this.removeButton.active = this.selected.getId() != 0;
+			}
+
+			if (isDoubleClick && this.minecraft != null) {
+				this.minecraft.setScreen(new GroupInspectionScreen(this, this.player, this.selected));
+				return true;
+			}
+		}
+		return flag;
+	}
 
     public RecruitsGroup getSelected(){
         return this.selected;

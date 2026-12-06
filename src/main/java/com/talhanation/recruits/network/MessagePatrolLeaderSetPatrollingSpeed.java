@@ -9,7 +9,9 @@ import net.minecraftforge.network.NetworkEvent;
 
 import java.util.Objects;
 import java.util.UUID;
-
+import java.util.Optional;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 public class MessagePatrolLeaderSetPatrollingSpeed implements Message<MessagePatrolLeaderSetPatrollingSpeed> {
 
     private UUID recruit;
@@ -28,14 +30,20 @@ public class MessagePatrolLeaderSetPatrollingSpeed implements Message<MessagePat
         return Dist.DEDICATED_SERVER;
     }
 
+	private static Optional<AbstractLeaderEntity> findLeaderInLevel(ServerPlayer player, UUID leaderUUID) {
+        if (!(player.level() instanceof ServerLevel serverLevel)) return Optional.empty();
+        Entity entity = serverLevel.getEntity(leaderUUID);
+        if (entity instanceof AbstractLeaderEntity leader && leader.isAlive()) {
+            return Optional.of(leader);
+        }
+        return Optional.empty();
+    }
+
     @Override
     public void executeServerSide(NetworkEvent.Context context) {
         ServerPlayer player = Objects.requireNonNull(context.getSender());
-        player.getCommandSenderWorld().getEntitiesOfClass(
-                AbstractLeaderEntity.class,
-                player.getBoundingBox().inflate(100.0D),
-                (leader) -> leader.getUUID().equals(this.recruit) && leader.isAlive()
-        ).forEach((leader) -> leader.setPatrolSpeed(this.speed));
+        context.enqueueWork(() -> findLeaderInLevel(player, this.recruit)
+                .ifPresent(leader -> leader.setPatrolSpeed(this.speed)));
     }
 
     @Override

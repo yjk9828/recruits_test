@@ -24,7 +24,10 @@ import org.apache.logging.log4j.Logger;
 import javax.annotation.Nullable;
 import java.util.Arrays;
 import java.util.UUID;
-
+import java.util.Objects;
+import java.util.Optional;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 
 public class ModScreens {
     private static final Logger logger = LogManager.getLogger(Main.MOD_ID);
@@ -199,22 +202,43 @@ public class ModScreens {
                 }
             }));
 
-    public static final RegistryObject<MenuType<PatrolLeaderContainer>> PATROL_LEADER =
-            MENU_TYPES.register("patrol_leader_container", () -> IForgeMenuType.create((windowId, inv, data) -> {
-                try {
-                    UUID workerId = data.readUUID();
-                    Player playerEntity = inv.player;
-                    AbstractRecruitEntity rec = getRecruitByUUID(playerEntity, workerId);
+	public static final RegistryObject<MenuType<PatrolLeaderContainer>> PATROL_LEADER =
+        MENU_TYPES.register("patrol_leader_container", () -> IForgeMenuType.create((windowId, inv, data) -> {
+            try {
+                UUID workerId = data.readUUID();
+                Player playerEntity = inv.player;
+                AbstractLeaderEntity leader = null;
 
-                    return new PatrolLeaderContainer(windowId, playerEntity, (AbstractLeaderEntity) rec);
-
-                } catch (Exception e) {
-                    logger.error("Error in disband_container: ");
-                    logger.error(e.getMessage());
-                    logger.error(e.getStackTrace().toString());
-                    return null;
+				if (playerEntity != null && playerEntity.level() != null) {
+                    Entity found = null;
+                    if (playerEntity.level() instanceof ServerLevel serverLevel) {
+                        found = serverLevel.getEntity(workerId);
+                    } else if (playerEntity.level() instanceof net.minecraft.client.multiplayer.ClientLevel clientLevel) {
+                        for (Entity e : clientLevel.entitiesForRendering()) {
+                            if (e.getUUID().equals(workerId)) {
+                                found = e;
+                                break;
+                            }
+                        }
+                    }
+                    if (found instanceof AbstractLeaderEntity leaderEntity) {
+                        leader = leaderEntity;
+                    }
                 }
-            }));
+
+                if (leader == null && playerEntity != null) {
+                    AbstractRecruitEntity rec = getRecruitByUUID(playerEntity, workerId);
+                    if (rec instanceof AbstractLeaderEntity leaderEntity) {
+                        leader = leaderEntity;
+                    }
+                }
+
+                return new PatrolLeaderContainer(windowId, playerEntity, leader);
+            } catch (Exception e) {
+                logger.error("Error in patrol_leader_container: ", e);
+                return null;
+            }
+        }));
 
     /**
      * Registers a menuType/container with a screen constructor.

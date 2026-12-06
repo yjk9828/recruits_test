@@ -9,7 +9,10 @@ import net.minecraftforge.network.NetworkEvent;
 
 import java.util.Objects;
 import java.util.UUID;
-
+import java.util.Optional;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import com.talhanation.recruits.entities.AbstractRecruitEntity;
 public class MessagePatrolLeaderSetPatrolState implements Message<MessagePatrolLeaderSetPatrolState> {
     private UUID recruit;
     private byte state;
@@ -25,21 +28,47 @@ public class MessagePatrolLeaderSetPatrolState implements Message<MessagePatrolL
     public Dist getExecutingSide() {
         return Dist.DEDICATED_SERVER;
     }
-
+	@Override
     public void executeServerSide(NetworkEvent.Context context) {
         ServerPlayer player = Objects.requireNonNull(context.getSender());
-        player.getCommandSenderWorld().getEntitiesOfClass(
-                AbstractLeaderEntity.class,
-                player.getBoundingBox().inflate(16.0D),
-                v -> v.getUUID().equals(this.recruit) && v.isAlive()
-        ).forEach(this::setState);
+        context.enqueueWork(() -> findLeaderInLevel(player, this.recruit)
+                .ifPresent(this::setState));
     }
 
-    public void setState(AbstractLeaderEntity leader) {
+	private static Optional<AbstractLeaderEntity> findLeaderInLevel(ServerPlayer player, UUID leaderUUID) {
+		if (!(player.level() instanceof ServerLevel serverLevel)) return Optional.empty();
+		Entity entity = serverLevel.getEntity(leaderUUID);
+		if (entity instanceof AbstractLeaderEntity leader && leader.isAlive()) {
+			return Optional.of(leader);
+		}
+		return Optional.empty();
+	}
+
+	public void setState(AbstractLeaderEntity leader) {
         AbstractLeaderEntity.State leaderState = AbstractLeaderEntity.State.fromIndex(state);
         switch (leaderState) {
-            case PATROLLING -> leader.setFollowState(0);
-            case STOPPED, PAUSED -> leader.setFollowState(1);
+            case PATROLLING -> {
+                leader.setFollowState(0);
+                if (leader.army != null) {
+                    for (AbstractRecruitEntity unit : leader.army.getAllRecruitUnits()) {
+                        if (unit.getUUID().equals(leader.getUUID())) continue;
+                        unit.setShouldProtect(false);
+                    }
+                }
+            }
+            case STOPPED, PAUSED -> {
+                leader.setFollowState(1);
+                if (leader.army != null) {
+                    for (AbstractRecruitEntity unit : leader.army.getAllRecruitUnits()) {
+                        if (unit.getUUID().equals(leader.getUUID())) continue;
+                        unit.clearHoldPos();
+                        unit.setShouldMovePos(false);
+                        unit.setProtectUUID(java.util.Optional.of(leader.getUUID()));
+                        unit.setShouldProtect(true);
+                        unit.setFollowState(5);
+                    }
+                }
+            }
         }
         leader.setPatrolState(leaderState);
         leader.currentWaypoint = null;
