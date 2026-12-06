@@ -2892,39 +2892,60 @@ public abstract class AbstractRecruitEntity extends AbstractInventoryEntity{
         return false;
     }
 
-    private void checkCompassTeleport() {
-        if (this.level().isClientSide()) return;
-        if (this.isPassenger() || this.isLeashed()) return;
-        if (!hasCompass()) return;
+	private void checkCompassTeleport() {
+		if (this.level().isClientSide()) return;
+		if (this.isPassenger() || this.isLeashed()) return;
+		if (!hasCompass()) return;
 
-        LivingEntity teleportTarget = null;
+		LivingEntity teleportTarget = null;
+		double maxDistSqr = 576.0D; // 기본 24블록
 
-        // 1. Follow 상태(1)일 때 주인 기준
-        if (this.getFollowState() == 1) {
-            Player owner = this.getOwner();
-            if (owner != null && owner.isAlive() && owner.level() == this.level()) {
-                teleportTarget = owner;
-            }
-        }
-        // 2. Protect 상태(getShouldProtect() 또는 followState == 5)일 때 호위 대상 기준
-        else if (this.getShouldProtect() || this.getFollowState() == 5) {
-            LivingEntity protecting = this.getProtectingMob();
-            if (protecting == null && this.getProtectUUID() != null && this.level() instanceof ServerLevel serverLevel) {
-                Entity entity = serverLevel.getEntity(this.getProtectUUID());
-                if (entity instanceof LivingEntity living && living.isAlive() && living.level() == this.level()) {
-                    protecting = living;
-                }
-            }
-            teleportTarget = protecting;
-        }
+		// 1. Follow 상태(1)일 때 주인 기준
+		if (this.getFollowState() == 1) {
+			Player owner = this.getOwner();
+			if (owner != null && owner.isAlive() && owner.level() == this.level()) {
+				teleportTarget = owner;
+			}
+		}
+		// 2. Protect 상태(getShouldProtect() 또는 followState == 5)일 때 호위 대상 기준
+		else if (this.getShouldProtect() || this.getFollowState() == 5) {
+			LivingEntity protecting = this.getProtectingMob();
+			if (protecting == null && this.getProtectUUID() != null && this.level() instanceof ServerLevel serverLevel) {
+				Entity entity = serverLevel.getEntity(this.getProtectUUID());
+				if (entity instanceof LivingEntity living && living.isAlive() && living.level() == this.level()) {
+					protecting = living;
+				}
+			}
+			teleportTarget = protecting;
+		}
+		// 3. 순찰 대열(followState == 3) 중 소속 패트롤 리더에게서 너무 멀어진 경우
+		else if (this.getFollowState() == 3 && this.isOwned() && this.getOwnerUUID() != null) {
+			AbstractLeaderEntity patrolLeader = findAssignedPatrolLeader();
+			if (patrolLeader != null && patrolLeader.isAlive() && patrolLeader.level() == this.level() && patrolLeader.isAtMission()) {
+				teleportTarget = patrolLeader;
+				maxDistSqr = 784.0D; // 순찰 대열 여유를 고려해 35블록(35^2) 초과 시 복귀
+			}
+		}
 
-        if (teleportTarget == null) return;
+		if (teleportTarget == null) return;
+		if (this.distanceToSqr(teleportTarget) < maxDistSqr) return;
 
-        // 기존 거리 기준(24블록 = 576.0D) 유지 — 필요시 protect용 거리/쿨다운 별도 분리 가능
-        if (this.distanceToSqr(teleportTarget) < 576.0D) return;
+		this.tryToTeleportNearEntity(teleportTarget);
+	}
 
-        this.tryToTeleportNearEntity(teleportTarget);
-    }
+	@Nullable
+	private AbstractLeaderEntity findAssignedPatrolLeader() {
+		List<AbstractLeaderEntity> leaders = this.getCommandSenderWorld().getEntitiesOfClass(
+				AbstractLeaderEntity.class,
+				this.getBoundingBox().inflate(128.0D),
+				(leader) -> leader.isAlive()
+						&& this.getOwnerUUID() != null
+						&& this.getOwnerUUID().equals(leader.getOwnerUUID())
+						&& leader.army != null
+						&& leader.army.getAllRecruitUnits().contains(this)
+		);
+		return leaders.isEmpty() ? null : leaders.get(0);
+	}
 
 	private void tryToTeleportNearEntity(LivingEntity target) {
         BlockPos targetPos = target.blockPosition();
