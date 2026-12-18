@@ -18,6 +18,7 @@ import java.util.*;
 import net.minecraft.server.MinecraftServer;
 import com.talhanation.recruits.TeamEvents;           // ★ 추가
 import com.talhanation.recruits.world.RecruitsTeam;     // ★ 추가
+import xaero.pac.common.claims.api.SpecialClaimOwners;
 public class OPACBridge {
 
     public static boolean isOPACLoaded() {
@@ -212,5 +213,10 @@ public class OPACBridge {
 		}
 
 		return null;
+	}
+	public static boolean isSpecialOrNonPlayerOwner(@Nullable UUID ownerId) {
+		return ownerId == null
+				|| SpecialClaimOwners.SERVER.equals(ownerId)
+				|| SpecialClaimOwners.EXPIRED.equals(ownerId);
 	}
 }
