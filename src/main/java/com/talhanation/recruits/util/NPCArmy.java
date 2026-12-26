@@ -135,14 +135,15 @@ public class NPCArmy {
     }
 
 
-    public void updateArmy() {
-        allUnits = allUnits.stream()
-                .filter(LivingEntity::isAlive)
-                .collect(Collectors.toList());
+	public void updateArmy() {
+		allUnits = allUnits.stream()
+				.filter(entity -> entity != null && entity.isAlive() && !entity.isRemoved() && entity.level() == this.level)
+				.collect(Collectors.toList());
 
-        initRecruits(false);
-        updateShips();
-    }
+		this.uuids = getUUIDListFromRecruits(allUnits);
+		initRecruits(false);
+		updateShips();
+	}
 
     public void updateShips() {
         ships = ships.stream()

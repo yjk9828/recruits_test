@@ -282,41 +282,46 @@ public class FormationUtils {
     }
 
     // [헬퍼 메서드] 위치 할당 로직이 중복되어서 분리했습니다.
-    private static void assignPositions(ServerPlayer player, List<AbstractRecruitEntity> recruits, List<FormationPosition> possiblePositions) {
-        for (AbstractRecruitEntity recruit : recruits) {
-            Vec3 pos = null;
+	private static void assignPositions(ServerPlayer player, List<AbstractRecruitEntity> recruits, List<FormationPosition> possiblePositions) {
+		for (AbstractRecruitEntity recruit : recruits) {
+			Vec3 pos = null;
 
-            if (recruit.formationPos >= 0 && recruit.formationPos < possiblePositions.size() && possiblePositions.get(recruit.formationPos).isFree) {
-                FormationPosition position = possiblePositions.get(recruit.formationPos);
-                position.isFree = false;
-                pos = position.position;
-            } else {
-                for (int i = 0; i < possiblePositions.size(); i++) {
-                    FormationPosition position = possiblePositions.get(i);
-                    if (position.isFree) {
-                        pos = position.position;
-                        recruit.formationPos = i; 
-                        position.isFree = false;
-                        break;
-                    }
-                }
-            }
+			if (recruit.formationPos >= 0 && recruit.formationPos < possiblePositions.size() && possiblePositions.get(recruit.formationPos).isFree) {
+				FormationPosition position = possiblePositions.get(recruit.formationPos);
+				position.isFree = false;
+				pos = position.position;
+			} else {
+				for (int i = 0; i < possiblePositions.size(); i++) {
+					FormationPosition position = possiblePositions.get(i);
+					if (position.isFree) {
+						pos = position.position;
+						recruit.formationPos = i;
+						position.isFree = false;
+						break;
+					}
+				}
+			}
 
-			// FormationUtils.java의 assignPositions() 내부
 			if (pos != null) {
 				BlockPos blockPos = FormationUtils.getPositionOrSurface(
 						recruit.getCommandSenderWorld(),
 						new BlockPos((int) Math.floor(pos.x), (int) Math.floor(pos.y), (int) Math.floor(pos.z))
 				);
 
-				// 블록 중심(X+0.5, Z+0.5)과 찾은 지면 높이(blockPos.getY())로 고정
-				recruit.setHoldPos(new Vec3(Math.floor(pos.x) + 0.5D, blockPos.getY(), Math.floor(pos.z) + 0.5D));
-				if(player != null) recruit.ownerRot = player.getYRot();
-				recruit.setFollowState(3);
-				recruit.isInFormation = true;
+				if (Math.abs(blockPos.getY() - pos.y) > 6.0D) {
+					recruit.formationPos = -1;
+					recruit.clearHoldPos();
+					recruit.isInFormation = false;
+					recruit.setFollowState(5);
+				} else {
+					recruit.setHoldPos(new Vec3(Math.floor(pos.x) + 0.5D, blockPos.getY(), Math.floor(pos.z) + 0.5D));
+					if (player != null) recruit.ownerRot = player.getYRot();
+					recruit.setFollowState(3);
+					recruit.isInFormation = true;
+				}
 			}
-        }
-    }
+		}
+	}
     
     // 유틸: 플레이어 가져오기 (필요 시)
     private static ServerPlayer playerOrNull(List<AbstractRecruitEntity> recruits) {

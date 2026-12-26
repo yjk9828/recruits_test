@@ -246,43 +246,59 @@ public boolean returning;
         
         switch (state){
             case IDLE, PAUSED, STOPPED -> {}
-			case PATROLLING -> {
-                if (!WAYPOINTS.isEmpty() && getWaypointIndex() >= WAYPOINTS.size()) {
-                    this.setWaypointIndex(WAYPOINTS.size() - 1);
-                }
+		case PATROLLING -> {
+			if (!WAYPOINTS.isEmpty() && getWaypointIndex() >= WAYPOINTS.size()) {
+				this.setWaypointIndex(WAYPOINTS.size() - 1);
+			}
 
-                if (currentWaypoint != null) {
-                    if (distance <= this.getDistanceToReachWaypoint()) {
-                        boolean isFirstWaypoint = getWaypointIndex() == 0;
-                        BlockPos pos = this.getUpkeepPos();
-                        if (pos != null && pos.distSqr(this.getOnPos()) < 5000 && isFirstWaypoint && (waitForRecruitsUpkeepTime == 0 || getOtherUpkeepInterruption())) {
-                            this.handleResupply();
-                            this.waitForRecruitsUpkeepTime = this.getResupplyTime();
-                            this.setPatrolState(State.UPKEEP);
-                            this.retreating = false;
-                            this.retreatingMessage = false;
-                        } else {
-                            this.updateWaypointIndex();
-                            this.waitingTime = 120;
-                            this.setPatrolState(State.WAITING);
-                        }
-                    } else {
-                        moveToCurrentWaypoint();
-                    }
-                } else if (!WAYPOINTS.isEmpty() && hasIndex()) {
-                    this.currentWaypoint = WAYPOINTS.get(getWaypointIndex());
-                } else {
-                    this.setPatrolState(State.IDLE);
-                }
+			if (this.tickCount % 40 == 0 && army != null) {
+				PatrolMode mode = PatrolMode.fromIndex(this.getPatrolMode());
+				boolean isStayingAtLast = (mode == PatrolMode.STAY && !retreating && !WAYPOINTS.isEmpty() && getWaypointIndex() == WAYPOINTS.size() - 1);
+				if (!isStayingAtLast) {
+					for (AbstractRecruitEntity recruit : army.getAllRecruitUnits()) {
+						if (recruit != null && recruit.isAlive() && !recruit.isRemoved() && recruit.getFollowState() == 3) {
+							if (this.distanceToSqr(recruit) > 900.0D) {
+								recruit.formationPos = -1;
+								recruit.clearHoldPos();
+								recruit.setFollowState(5);
+							}
+						}
+					}
+				}
+			}
 
-                if (this.enemyArmy != null && !retreating) {
-                    if (enemyArmySpotted()) {
-                        this.setPatrolState(State.ATTACKING);
-                    } else {
-                        this.setTarget(null);
-                    }
-                }
-            }
+			if (currentWaypoint != null) {
+				if (distance <= this.getDistanceToReachWaypoint()) {
+					boolean isFirstWaypoint = getWaypointIndex() == 0;
+					BlockPos pos = this.getUpkeepPos();
+					if (pos != null && pos.distSqr(this.getOnPos()) < 5000 && isFirstWaypoint && (waitForRecruitsUpkeepTime == 0 || getOtherUpkeepInterruption())) {
+						this.handleResupply();
+						this.waitForRecruitsUpkeepTime = this.getResupplyTime();
+						this.setPatrolState(State.UPKEEP);
+						this.retreating = false;
+						this.retreatingMessage = false;
+					} else {
+						this.updateWaypointIndex();
+						this.waitingTime = 120;
+						this.setPatrolState(State.WAITING);
+					}
+				} else {
+					moveToCurrentWaypoint();
+				}
+			} else if (!WAYPOINTS.isEmpty() && hasIndex()) {
+				this.currentWaypoint = WAYPOINTS.get(getWaypointIndex());
+			} else {
+				this.setPatrolState(State.IDLE);
+			}
+
+			if (this.enemyArmy != null && !retreating) {
+				if (enemyArmySpotted()) {
+					this.setPatrolState(State.ATTACKING);
+				} else {
+					this.setTarget(null);
+				}
+			}
+		}
             case WAITING -> {
                 if (!WAYPOINTS.isEmpty() && getWaypointIndex() >= WAYPOINTS.size()) {
                     this.setWaypointIndex(WAYPOINTS.size() - 1);

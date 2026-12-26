@@ -2952,9 +2952,10 @@ public abstract class AbstractRecruitEntity extends AbstractInventoryEntity{
 		// 3. 순찰 대열(followState == 3) 중 소속 패트롤 리더에게서 너무 멀어진 경우
 		else if (this.getFollowState() == 3 && this.isOwned() && this.getOwnerUUID() != null) {
 			AbstractLeaderEntity patrolLeader = findAssignedPatrolLeader();
-			if (patrolLeader != null && patrolLeader.isAlive() && patrolLeader.level() == this.level() && patrolLeader.isAtMission()) {
+			if (patrolLeader != null && patrolLeader.isAlive() && !patrolLeader.isRemoved()
+					&& patrolLeader.level() == this.level() && patrolLeader.isAtMission()) {
 				teleportTarget = patrolLeader;
-				maxDistSqr = 784.0D; // 순찰 대열 여유를 고려해 35블록(35^2) 초과 시 복귀
+				maxDistSqr = 1225.0D; // 35블록(35^2) 초과 시 복귀
 			}
 		}
 
@@ -2966,12 +2967,15 @@ public abstract class AbstractRecruitEntity extends AbstractInventoryEntity{
 
 	@Nullable
 	private AbstractLeaderEntity findAssignedPatrolLeader() {
+		UUID ownerUuid = this.getOwnerUUID();
+		if (ownerUuid == null) return null;
+
 		List<AbstractLeaderEntity> leaders = this.getCommandSenderWorld().getEntitiesOfClass(
 				AbstractLeaderEntity.class,
-				this.getBoundingBox().inflate(128.0D),
+				this.getBoundingBox().inflate(256.0D),
 				(leader) -> leader.isAlive()
-						&& this.getOwnerUUID() != null
-						&& this.getOwnerUUID().equals(leader.getOwnerUUID())
+						&& !leader.isRemoved()
+						&& ownerUuid.equals(leader.getOwnerUUID())
 						&& leader.army != null
 						&& leader.army.getAllRecruitUnits().contains(this)
 		);
