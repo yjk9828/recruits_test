@@ -32,7 +32,7 @@ import net.minecraftforge.network.NetworkHooks;
 import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.registries.ForgeRegistries;
 import org.jetbrains.annotations.NotNull;
-
+import com.talhanation.recruits.world.RecruitsTeam;
 import java.util.*;
 import java.util.stream.Collectors; // [필수] 지난번 빌드 오류 해결용
 
@@ -295,46 +295,78 @@ public class CommandEvents {
         nbt.putIntArray( "ActiveGroups", count);
         playerNBT.put(Player.PERSISTED_NBT_TAG, nbt);
     }
-    public static void handleRecruiting(Player player, AbstractRecruitEntity recruit){
-        // ... (handleRecruiting 로직 기존 유지) ...
-        // 내용이 길어서 생략하지만 파일에 원래 있던 그대로 두세요. 변경 없음.
-        String name = recruit.getName().getString() + ": ";
-        int sollPrice = recruit.getCost();
-        Inventory playerInv = player.getInventory();
-        int playerEmeralds = 0;
-        String str = RecruitsServerConfig.RecruitCurrency.get();
-        Optional<Holder<Item>> holder = ForgeRegistries.ITEMS.getHolder(ResourceLocation.tryParse(str));
-        ItemStack currencyItemStack = holder.map(itemHolder -> itemHolder.value().getDefaultInstance()).orElseGet(Items.EMERALD::getDefaultInstance);
-        Item currency = currencyItemStack.getItem();
-        for (int i = 0; i < playerInv.getContainerSize(); i++){
-            ItemStack itemStackInSlot = playerInv.getItem(i);
-            Item itemInSlot = itemStackInSlot.getItem();
-            if (itemInSlot.equals(currency)) playerEmeralds += itemStackInSlot.getCount();
-        }
-        boolean playerCanPay = playerEmeralds >= sollPrice;
-        if (playerCanPay || player.isCreative()){
-            if(recruit.hire(player)) {
-                playerEmeralds -= sollPrice;
-                for (int i = 0; i < playerInv.getContainerSize(); i++) {
-                    ItemStack itemStackInSlot = playerInv.getItem(i);
-                    if (itemStackInSlot.getItem().equals(currency)) playerInv.removeItemNoUpdate(i);
-                }
-                ItemStack emeraldsLeft = currencyItemStack.copy();
-                emeraldsLeft.setCount(playerEmeralds);
-                playerInv.add(emeraldsLeft);
-                if(player.getTeam() != null){
-                    if(player.getCommandSenderWorld().isClientSide){
-                        Main.SIMPLE_CHANNEL.sendToServer(new MessageAddRecruitToTeam(player.getTeam().getName(), 1));
-                    }
-                    else {
-                        ServerPlayer serverPlayer = (ServerPlayer) player;
-                        TeamEvents.addNPCToData(serverPlayer.serverLevel(), player.getTeam().getName(), 1);
-                    }
-                }
-            }
-        }
-        else player.sendSystemMessage(TEXT_HIRE_COSTS(name, sollPrice, currency));
-    }
+	public static void handleRecruiting(Player player, AbstractRecruitEntity recruit) {
+		if (!player.level().isClientSide() && player.getTeam() == null) {
+			player.sendSystemMessage(Component.literal("§c소속된 파벌(팀)이 없어 병사를 고용할 수 없습니다."));
+			return;
+		}
+
+		String name = recruit.getName().getString() + ": ";
+		int sollPrice = recruit.getCost();
+		String str = RecruitsServerConfig.RecruitCurrency.get();
+		Optional<Holder<Item>> holder = ForgeRegistries.ITEMS.getHolder(ResourceLocation.tryParse(str));
+		ItemStack currencyItemStack = holder.map(itemHolder -> itemHolder.value().getDefaultInstance())
+				.orElseGet(Items.EMERALD::getDefaultInstance);
+		Item currency = currencyItemStack.getItem();
+
+		if (player.level().isClientSide()) {
+			return; // 통화 차감·계좌 출금·고용 확정은 서버 권위로만 처리
+		}
+
+		ServerPlayer serverPlayer = (ServerPlayer) player;
+		boolean paid = false;
+		boolean paidFromBank = false;
+
+		// 1순위: 팀 계좌(금고)에서 출금
+		RecruitsTeam team = TeamEvents.recruitsTeamManager.getTeamByStringID(player.getTeam().getName());
+		if (team != null && team.withdraw(sollPrice)) {
+			paid = true;
+			paidFromBank = true;
+		}
+
+		// 2순위: 계좌 잔액 부족 시 플레이어 인벤토리 통화 확인
+		Inventory playerInv = player.getInventory();
+		int playerEmeralds = 0;
+		if (!paid) {
+			for (int i = 0; i < playerInv.getContainerSize(); i++) {
+				ItemStack itemStackInSlot = playerInv.getItem(i);
+				if (itemStackInSlot.getItem().equals(currency)) {
+					playerEmeralds += itemStackInSlot.getCount();
+				}
+			}
+			paid = playerEmeralds >= sollPrice || player.isCreative();
+		}
+
+		if (!paid) {
+			player.sendSystemMessage(TEXT_HIRE_COSTS(name, sollPrice, currency));
+			return;
+		}
+
+		if (!recruit.hire(player)) {
+			// 고용 한도 초과 등으로 실패 시 계좌 출금 롤백
+			if (paidFromBank && team != null) {
+				team.deposit(sollPrice);
+			}
+			return;
+		}
+
+		if (paidFromBank) {
+			TeamEvents.recruitsTeamManager.save(serverPlayer.serverLevel());
+			player.sendSystemMessage(Component.literal("§a파벌 금고에서 §e" + sollPrice + "G§a가 차감되었습니다. (남은 잔액: " + team.getBalance() + "G)"));
+		} else if (!player.isCreative()) {
+			int remainingToRemove = sollPrice;
+			for (int i = 0; i < playerInv.getContainerSize() && remainingToRemove > 0; i++) {
+				ItemStack stack = playerInv.getItem(i);
+				if (stack.getItem().equals(currency)) {
+					int removed = Math.min(stack.getCount(), remainingToRemove);
+					stack.shrink(removed);
+					remainingToRemove -= removed;
+				}
+			}
+		}
+
+		TeamEvents.addNPCToData(serverPlayer.serverLevel(), player.getTeam().getName(), 1);
+	}
 
     // ... (onMountButton 등 기타 이벤트 핸들러 유지) ...
     public static void onMountButton(UUID player_uuid, AbstractRecruitEntity recruit, UUID mount_uuid, int group) {

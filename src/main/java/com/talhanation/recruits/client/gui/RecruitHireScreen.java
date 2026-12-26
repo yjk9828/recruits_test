@@ -46,13 +46,14 @@ public class RecruitHireScreen extends ScreenBase<RecruitHireMenu> {
         imageHeight = 223;
     }
 
-    @Override
-    protected void containerTick() {
-        super.containerTick();
-        if(hireButton != null){
-            hireButton.active = canHire;
-        }
-    }
+	@Override
+	protected void containerTick() {
+		super.containerTick();
+		if (hireButton != null) {
+			boolean hasTeam = this.player != null && this.player.getTeam() != null;
+			hireButton.active = canHire && hasTeam;
+		}
+	}
 
     @Override
     protected void init() {
@@ -123,6 +124,9 @@ public class RecruitHireScreen extends ScreenBase<RecruitHireMenu> {
             guiGraphics.renderFakeItem(currency, 120, this.imageHeight - 125);
             guiGraphics.renderItemDecorations(font, currency, 120, this.imageHeight - 125);
         }
+		if (this.player != null && this.player.getTeam() == null) {
+			guiGraphics.drawString(font, "§c팀 소속 필요", 8, this.imageHeight - 110, fontColor, false);
+		}
     }
 
     protected void renderBg(GuiGraphics poseStack, float partialTicks, int mouseX, int mouseY) {

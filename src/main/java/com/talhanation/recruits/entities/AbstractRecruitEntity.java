@@ -2342,14 +2342,45 @@ public abstract class AbstractRecruitEntity extends AbstractInventoryEntity{
         }
     }
 
-    public void openHireGUI(Player player) {
-        if (player instanceof ServerPlayer) {
+	public void openHireGUI(Player player) {
+        if (player instanceof ServerPlayer serverPlayer) {
             this.navigation.stop();
+
             Team ownerTeam = player.getTeam();
             String stringId = ownerTeam != null ? ownerTeam.getName() : "";
-            boolean canHire = RecruitEvents.recruitsPlayerUnitManager.canPlayerRecruit(stringId, player.getUUID());
-            Main.SIMPLE_CHANNEL.send(PacketDistributor.PLAYER.with(()-> (ServerPlayer) player), new MessageToClientUpdateHireScreen(TeamEvents.getCurrency(), canHire));
-            NetworkHooks.openScreen((ServerPlayer) player, new MenuProvider() {
+
+            boolean withinLimit = RecruitEvents.recruitsPlayerUnitManager.canPlayerRecruit(stringId, player.getUUID());
+            int cost = this.getCost();
+
+            boolean canPayByBank = false;
+            if (ownerTeam != null && TeamEvents.recruitsTeamManager != null) {
+                RecruitsTeam team = TeamEvents.recruitsTeamManager.getTeamByStringID(stringId);
+                if (team != null && team.getBalance() >= cost) {
+                    canPayByBank = true;
+                }
+            }
+
+            int playerCurrencyCount = 0;
+            ItemStack currencyStack = TeamEvents.getCurrency();
+            if (currencyStack != null && !currencyStack.isEmpty()) {
+                Item currencyItem = currencyStack.getItem();
+                Inventory inv = serverPlayer.getInventory();
+                for (int i = 0; i < inv.getContainerSize(); i++) {
+                    ItemStack stack = inv.getItem(i);
+                    if (!stack.isEmpty() && stack.getItem() == currencyItem) {
+                        playerCurrencyCount += stack.getCount();
+                    }
+                }
+            }
+            boolean canPayByInv = serverPlayer.isCreative() || playerCurrencyCount >= cost;
+
+            boolean canHire = withinLimit && (canPayByBank || canPayByInv);
+
+            Main.SIMPLE_CHANNEL.send(
+                    PacketDistributor.PLAYER.with(() -> serverPlayer),
+                    new MessageToClientUpdateHireScreen(TeamEvents.getCurrency(), canHire)
+            );
+            NetworkHooks.openScreen(serverPlayer, new MenuProvider() {
                 @Override
                 public @NotNull Component getDisplayName() {
                     return getName();
@@ -2359,7 +2390,7 @@ public abstract class AbstractRecruitEntity extends AbstractInventoryEntity{
                 public AbstractContainerMenu createMenu(int i, @NotNull Inventory playerInventory, @NotNull Player playerEntity) {
                     return new RecruitHireMenu(i, playerInventory.player, AbstractRecruitEntity.this, playerInventory);
                 }
-            }, packetBuffer -> {packetBuffer.writeUUID(getUUID());});
+            }, packetBuffer -> packetBuffer.writeUUID(getUUID()));
         } else {
             Main.SIMPLE_CHANNEL.sendToServer(new MessageHireGui(player, this.getUUID()));
         }

@@ -10,7 +10,7 @@ import net.minecraftforge.network.NetworkEvent;
 
 import java.util.Objects;
 import java.util.UUID;
-
+import net.minecraft.network.chat.Component;
 public class MessageHire implements Message<MessageHire> {
 
     private UUID player;
@@ -28,14 +28,20 @@ public class MessageHire implements Message<MessageHire> {
         return Dist.DEDICATED_SERVER;
     }
 
-    public void executeServerSide(NetworkEvent.Context context) {
-        ServerPlayer player = Objects.requireNonNull(context.getSender());
-        player.getCommandSenderWorld().getEntitiesOfClass(
-                AbstractRecruitEntity.class,
-                player.getBoundingBox().inflate(16.0D),
-                v -> v.getUUID().equals(this.recruit) && v.isAlive()
-        ).forEach(recruit -> CommandEvents.handleRecruiting(player, recruit));
-    }
+	public void executeServerSide(NetworkEvent.Context context) {
+		ServerPlayer player = Objects.requireNonNull(context.getSender());
+		context.enqueueWork(() -> {
+			if (player.getTeam() == null) {
+				player.sendSystemMessage(Component.literal("§c소속된 파벌(팀)이 없어 병사를 고용할 수 없습니다."));
+				return;
+			}
+			player.getCommandSenderWorld().getEntitiesOfClass(
+					AbstractRecruitEntity.class,
+					player.getBoundingBox().inflate(16.0D),
+					v -> v.getUUID().equals(this.recruit) && v.isAlive()
+			).forEach(recruit -> CommandEvents.handleRecruiting(player, recruit));
+		});
+	}
 
     public MessageHire fromBytes(FriendlyByteBuf buf) {
         this.player = buf.readUUID();
